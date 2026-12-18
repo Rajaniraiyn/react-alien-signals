@@ -6,7 +6,7 @@
 
 React Alien Signals is a **TypeScript** library that provides hooks built on top of [Alien Signals](https://github.com/stackblitz/alien-signals). It offers a seamless integration with React, ensuring concurrency-safe re-renders without tearing.
 
-[API reference](https://rajaniraiyn.github.io/react-alien-signals/)
+[API reference](https://react-alien-signals.rajaniraiyn.dev/)
 
 ## Table of Contents
 
