@@ -2,6 +2,7 @@
   "name": "react-alien-signals",
   "version": "0.5.1",
   "description": "Concurrency-safe React hooks for Alien Signals",
+  "funding": "https://github.com/sponsors/Rajaniraiyn",
   "license": "MIT",
   "keywords": [
     "alien-signals",
