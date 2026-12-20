@@ -20,6 +20,7 @@ React Alien Signals is a **TypeScript** library that provides hooks built on top
   - [Computed Signals](#computed-signals)
   - [Effects & Effect Scopes](#effects--effect-scopes)
 - [React Hooks](#react-hooks)
+- [Server rendering and hydration](#server-rendering-and-hydration)
 - [Concurrent Rendering](#concurrent-rendering)
 - [Benchmarks](#benchmarks)
 - [Contributing](#contributing)
@@ -49,7 +50,10 @@ Install `react-alien-signals` and its peer dependency `alien-signals` via npm:
 npm install react-alien-signals alien-signals
 ```
 
-The current release line targets React 19.2 or newer and Alien Signals 3.2.
+The hooks require React 18 or newer and Alien Signals 3.2.1 or a compatible 3.x release.
+The root entry is marked `"use client"`. In React Server Components and other
+modules that only need signal primitives, import from `react-alien-signals/core`.
+That entry has no React imports.
 
 ## Usage
 
@@ -113,10 +117,12 @@ function Logger() {
 
 React Alien Signals provides several hooks to interact with signals:
 
+- `useLocalSignal(initialValue)` creates a writable signal for one component instance
+- `useSignalFromValue(value)` publishes committed React values to Alien Signals
 - `useSignal(signal)`: Returns `[value, setValue]` tuple for reading and writing
 - `useSignalValue(signal)`: Returns the current value (read-only)
 - `useDeferredSignalValue(signal)`: Returns a deferred signal snapshot
-- `useSignalSelector(signal, selector)`: Subscribes only to the selected value
+- `useSignalSelector(signal, selector, isEqual?)`: Subscribes only to the selected value
 - `useSetSignal(signal)`: Returns a setter function (write-only)
 - `useSignalEffect(effectFn)`: Runs a side effect based on signal changes
 - `useSignalPassiveEffect(signals, effectFn, deps?)`: Runs explicit signal dependencies in React's passive phase
@@ -124,6 +130,34 @@ React Alien Signals provides several hooks to interact with signals:
 - `useSignalInsertionEffect(signals, effectFn, deps?)`: Runs explicit signal dependencies in React's insertion phase
 - `useSignalScope(callback)`: Manages effect scopes within a component
 - `useComputed(getter, deps)`: Creates and subscribes to a computed signal
+
+### Sharing state with Alien Signals
+
+Use one writable signal when React and non-React code both need to update the
+same value. The initial value applies once per mount. External writes notify React,
+and writes from React notify Alien effects.
+
+```tsx
+import { useLocalSignal, useSignal, useSignalEffect } from "react-alien-signals";
+
+function Counter() {
+  const count = useLocalSignal(0);
+  const [value, setValue] = useSignal(count);
+  useSignalEffect(() => console.log(count()), [count]);
+  return <button onClick={() => setValue(n => n + 1)}>{value}</button>;
+}
+```
+
+When React owns the value, `const query = useSignalFromValue(props.query)`
+gives Alien effects a stable read-only signal. Updates run in a passive effect
+after commit. Use the original prop during render because the signal can still
+hold the previous value. A suspended render that never commits publishes nothing.
+
+For selectors returning objects, pass a pure comparison function as the third
+argument. When it returns true, the computed signal keeps its previous result.
+Keep the selector and comparator stable to retain this cache across parent renders.
+For mutable data, select an immutable snapshot such as an item count.
+`trigger` wakes Alien dependents but React skips identical object references.
 
 ### `useComputed(getter, deps)`
 
@@ -152,6 +186,24 @@ batch(() => {
 });
 ```
 
+## Server rendering and hydration
+
+Create a separate signal per request for user data. Pass serializable initial
+values across the server/client boundary. If the live client signal can change
+before hydration, provide the original server value as a snapshot.
+
+```tsx
+function Price({ initialPrice }: { initialPrice: number }) {
+  const price = useSignalValue(livePrice, () => initialPrice);
+  return <span>{price}</span>;
+}
+```
+
+`useSignal`, `useSignalValue`, and `useDeferredSignalValue` accept this optional
+second argument. It must return the same initial data on the server and during
+hydration. Cache object snapshots. After hydration React reads the live signal.
+Without this argument React reads the signal in all three phases.
+
 ## Concurrent Rendering
 
 Signal snapshots remain consistent across concurrent React renders through
@@ -167,8 +219,8 @@ computed values and effects from propagating between a group of writes.
 `useOptimistic` is best kept for Action-owned optimistic state rather than used as
 a second signal store. Effect scopes start only after a component commits, so
 server rendering and abandoned renders do not leak effects. Lifecycle-specific
-signal effects require an explicit, referentially stable signal list so React can
-run them in the requested phase.
+signal effects accept inline lists such as `[count, price]`. Keep the length
+fixed, as with React dependency arrays. Replacing a source reconnects the effect.
 
 ## Benchmarks
 

@@ -22,15 +22,20 @@
  * @module react-alien-signals
  */
 
+"use client";
+
+export * from "./core.js";
 import {
-  computed as alienComputed,
-  endBatch,
-  effect as alienEffect,
-  effectScope as alienEffectScope,
-  signal as alienSignal,
-  startBatch,
-  trigger as alienTrigger,
-} from "alien-signals";
+  createComputed,
+  createEffect,
+  createSignal,
+  createSignalScope,
+  type ReadableSignal,
+  type WritableSignal,
+  type SignalSetter,
+  type SignalEffectCallback,
+  type SignalEffectDependencies,
+} from "./core.js";
 import {
   useCallback,
   useDeferredValue,
@@ -39,199 +44,60 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type DependencyList,
 } from "react";
 
-/**
- * WritableSignal is a function that returns the current signal value when called without arguments,
- * or updates the signal when passed a new value. React hook setters additionally accept updater functions.
- *
- * @template T - The type of the signal value.
- */
-export type ReadableSignal<T> = () => T;
+type Listener = () => void;
+type Subscribe = (notify: Listener) => Listener;
 
-export type WritableSignal<T> = {
-  (): T;
-  (value: T): void;
-};
+const subscriptions = /* @__PURE__ */ new WeakMap<ReadableSignal<unknown>, Subscribe>();
 
-export type SignalSetter<T> = (value: T | ((previous: T) => T)) => void;
-
-export type SignalEffectCallback = () => void | (() => void);
-export type SignalEffectDependencies = readonly ReadableSignal<unknown>[];
-
-/**
- * Creates a writable Alien Signal.
- *
- * @template T - The type of the signal value.
- * @param initialValue - The initial value of the signal.
- * @returns A writable signal.
- *
- * @example
- * ```tsx
- * const count = createSignal(0);
- * count(10); // updates count to 10
- * count(); // returns 10
- * ```
- */
-export function createSignal<T>(initialValue: T): WritableSignal<T> {
-  return alienSignal<T>(initialValue);
-}
-
-/**
- * Creates a computed Alien Signal based on a getter function.
- * Computed signals are read-only and update automatically when their dependencies change.
- *
- * @template T - The type of the computed value.
- * @param fn - A getter function returning the computed value.
- * @returns A computed signal.
- *
- * @example
- * ```tsx
- * const count = createSignal(1);
- * const double = createComputed(() => count() * 2);
- * ```
- */
-export function createComputed<T>(fn: (previousValue?: T) => T): ReadableSignal<T> {
-  return alienComputed(fn);
-}
-
-/**
- * Creates a reactive effect that automatically re-runs when its tracked signals update.
- *
- * @template T - The return type of the effect function (typically void).
- * @param fn - A function that will run whenever its tracked signals change.
- * @returns A stop function to cancel the effect.
- *
- * @example
- * ```tsx
- * const count = createSignal(1);
- * const stopEffect = createEffect(() => {
- *   console.log('Count is', count());
- * });
- *
- * // To stop the effect:
- * stopEffect();
- * ```
- */
-export function createEffect(fn: SignalEffectCallback): () => void {
-  return alienEffect(fn);
-}
-
-/**
- * Creates an effect scope that groups multiple reactive effects for lifecycle management.
- *
- * @template T - The return type of the callback.
- * @param callback - A function where effects can be created. All effects created within will be scoped.
- * @returns A stop function to cancel all effects within the scope.
- *
- * @example
- * ```tsx
- * const stopScope = createSignalScope(() => {
- *   createEffect(() => {
- *     console.log('Scoped effect');
- *   });
- * });
- *
- * // Later, stop all scoped effects:
- * stopScope();
- * ```
- */
-export function createSignalScope(callback: () => void): () => void {
-  return alienEffectScope(callback);
-}
-
-/** Runs signal writes as one propagation batch. Nested batches are supported. */
-export function batch<T>(callback: () => T): T {
-  startBatch();
-  try {
-    return callback();
-  } finally {
-    endBatch();
-  }
-}
-
-/** Notifies dependents after mutating one or more signal values in place. */
-export function trigger(signalOrCollector: ReadableSignal<unknown>): void {
-  alienTrigger(signalOrCollector);
-}
-
-interface ExternalSignalStore<T> {
-  getSnapshot: () => T;
-  subscribe: (notify: () => void) => () => void;
-}
-
-const externalStores = new WeakMap<ReadableSignal<unknown>, ExternalSignalStore<unknown>>();
-
-function getExternalStore<T>(signal: ReadableSignal<T>): ExternalSignalStore<T> {
-  const cached = externalStores.get(signal) as ExternalSignalStore<T> | undefined;
+// Share one Alien effect per live source. Only React's commit phase attaches it.
+function getSubscribe(signal: ReadableSignal<unknown>): Subscribe {
+  const cached = subscriptions.get(signal);
   if (cached) return cached;
 
-  let firstListener: (() => void) | undefined;
-  let additionalListeners: Set<() => void> | undefined;
-  let notifyListeners = doNothing;
-  let stop: (() => void) | undefined;
-  const notifyAllListeners = () => {
-    firstListener!();
-    additionalListeners!.forEach(callListener);
-  };
-
-  const store: ExternalSignalStore<T> = {
-    getSnapshot: signal,
-    subscribe(notify) {
-      if (firstListener === undefined) {
-        firstListener = notify;
-        notifyListeners = notify;
-      } else {
-        (additionalListeners ??= new Set()).add(notify);
-        notifyListeners = notifyAllListeners;
+  let listeners: Set<Listener> | undefined;
+  let stop: Listener | undefined;
+  const subscribe: Subscribe = (notify) => {
+    const active = listeners ??= new Set();
+    if (!stop) {
+      // The initial effect runs synchronously while the listener set is empty.
+      stop = createEffect(() => {
+        signal();
+        active.forEach(callListener);
+      });
+    }
+    active.add(notify);
+    return () => {
+      if (active.delete(notify) && !active.size) {
+        stop!();
+        stop = undefined;
+        listeners = undefined;
       }
-
-      if (stop === undefined) {
-        let initialized = false;
-        stop = createEffect(() => {
-          signal();
-          if (initialized) {
-            notifyListeners();
-          } else {
-            initialized = true;
-          }
-        });
-      }
-
-      return () => {
-        if (firstListener === notify) {
-          const replacement = additionalListeners?.values().next().value;
-          firstListener = replacement;
-          if (replacement !== undefined) additionalListeners!.delete(replacement);
-        } else {
-          additionalListeners?.delete(notify);
-        }
-
-        if (firstListener === undefined) {
-          stop?.();
-          stop = undefined;
-          additionalListeners = undefined;
-          notifyListeners = doNothing;
-        } else if (additionalListeners?.size) {
-          notifyListeners = notifyAllListeners;
-        } else {
-          notifyListeners = firstListener;
-        }
-      };
-    },
+    };
   };
-
-  externalStores.set(signal, store as ExternalSignalStore<unknown>);
-  return store;
+  subscriptions.set(signal, subscribe);
+  return subscribe;
 }
 
-function callListener(listener: () => void): void {
+function callListener(listener: Listener): void {
   listener();
 }
 
-function doNothing(): void {}
+/** Creates a writable signal per mounted component. The initial value is used once. */
+export function useLocalSignal<T>(initialValue: T): WritableSignal<T> {
+  return useState(() => createSignal(initialValue))[0];
+}
+
+/** Publishes committed React values to Alien effects after React's passive phase begins. */
+export function useSignalFromValue<T>(value: T): ReadableSignal<T> {
+  const signal = useLocalSignal(value);
+  useEffect(() => { signal(value); }, [signal, value]);
+  return signal;
+}
 
 /**
  * React hook that subscribes to a writable signal—returning its current value plus a setter function.
@@ -252,8 +118,9 @@ function doNothing(): void {}
  */
 export function useSignal<T>(
   signal: WritableSignal<T>,
+  getServerSnapshot?: () => T,
 ): [T, SignalSetter<T>] {
-  const value = useSignalValue(signal);
+  const value = useSignalValue(signal, getServerSnapshot);
   const setValue = useSetSignal(signal);
 
   return [value, setValue];
@@ -277,36 +144,64 @@ export function useSignal<T>(
  * }
  * ```
  */
-export function useSignalValue<T>(signal: WritableSignal<T>): T;
-export function useSignalValue<T>(signal: ReadableSignal<T>): T;
-export function useSignalValue<T>(signal: ReadableSignal<T>): T {
-  const store = getExternalStore(signal);
-  return useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+export function useSignalValue<T>(
+  signal: WritableSignal<T>,
+  getServerSnapshot?: () => T,
+): T;
+export function useSignalValue<T>(
+  signal: ReadableSignal<T>,
+  getServerSnapshot?: () => T,
+): T;
+export function useSignalValue<T>(
+  signal: ReadableSignal<T>,
+  getServerSnapshot?: () => T,
+): T {
+  return useSyncExternalStore(getSubscribe(signal), signal, getServerSnapshot ?? signal);
 }
 
 /** Returns a React-deferred snapshot while keeping the source subscription tear-free. */
-export function useDeferredSignalValue<T>(signal: WritableSignal<T>): T;
-export function useDeferredSignalValue<T>(signal: ReadableSignal<T>): T;
-export function useDeferredSignalValue<T>(signal: ReadableSignal<T>): T {
-  return useDeferredValue(useSignalValue(signal));
+export function useDeferredSignalValue<T>(
+  signal: WritableSignal<T>,
+  getServerSnapshot?: () => T,
+): T;
+export function useDeferredSignalValue<T>(
+  signal: ReadableSignal<T>,
+  getServerSnapshot?: () => T,
+): T;
+export function useDeferredSignalValue<T>(
+  signal: ReadableSignal<T>,
+  getServerSnapshot?: () => T,
+): T {
+  return useDeferredValue(useSignalValue(signal, getServerSnapshot));
 }
 
 /** Subscribes to a memoized slice and skips renders while the selected value is `Object.is` equal. */
 export function useSignalSelector<T, Selected>(
   signal: WritableSignal<T>,
   selector: (value: T) => Selected,
+  isEqual?: (previous: Selected, next: Selected) => boolean,
 ): Selected;
 export function useSignalSelector<T, Selected>(
   signal: ReadableSignal<T>,
   selector: (value: T) => Selected,
+  isEqual?: (previous: Selected, next: Selected) => boolean,
 ): Selected;
 export function useSignalSelector<T, Selected>(
   signal: ReadableSignal<T>,
   selector: (value: T) => Selected,
+  isEqual?: (previous: Selected, next: Selected) => boolean,
 ): Selected {
   const selected = useMemo(
-    () => createComputed(() => selector(signal())),
-    [signal, selector],
+    () => {
+      let initialized = false;
+      return createComputed<Selected>((previous) => {
+        const next = selector(signal());
+        if (initialized && isEqual?.(previous!, next)) return previous!;
+        initialized = true;
+        return next;
+      });
+    },
+    [signal, selector, isEqual],
   );
   return useSignalValue(selected);
 }
@@ -353,46 +248,49 @@ export function useSignalEffect(
   useEffect(() => createEffect(fn), deps);
 }
 
-function useSignalRevision(signals: SignalEffectDependencies): number {
+function useSignalRevision(
+  signals: SignalEffectDependencies,
+): readonly [ReadableSignal<number>, number] {
   const revision = useMemo(
     () =>
       createComputed<number>((previous = -1) => {
         for (const signal of signals) signal();
         return previous + 1;
       }),
-    [signals],
+    signals,
   );
-  return useSignalValue(revision);
+  // A replacement source can start at the same revision as the previous one.
+  return [revision, useSignalValue(revision)];
 }
 
-/** Runs signal-dependent work in React's passive-effect phase. Keep `signals` referentially stable. */
+/** Runs signal-dependent work in React's passive-effect phase. Keep the signal count fixed. */
 export function useSignalPassiveEffect(
   signals: SignalEffectDependencies,
   fn: SignalEffectCallback,
   deps: DependencyList = [],
 ): void {
   const revision = useSignalRevision(signals);
-  useEffect(fn, [revision, ...deps]);
+  useEffect(fn, [...revision, ...deps]);
 }
 
-/** Runs signal-dependent work in React's layout-effect phase. Keep `signals` referentially stable. */
+/** Runs signal-dependent work in React's layout-effect phase. Keep the signal count fixed. */
 export function useSignalLayoutEffect(
   signals: SignalEffectDependencies,
   fn: SignalEffectCallback,
   deps: DependencyList = [],
 ): void {
   const revision = useSignalRevision(signals);
-  useLayoutEffect(fn, [revision, ...deps]);
+  useLayoutEffect(fn, [...revision, ...deps]);
 }
 
-/** Runs signal-dependent insertion work before DOM mutations. Keep `signals` referentially stable. */
+/** Runs signal-dependent work in React’s insertion phase. Keep the signal count fixed. */
 export function useSignalInsertionEffect(
   signals: SignalEffectDependencies,
   fn: SignalEffectCallback,
   deps: DependencyList = [],
 ): void {
   const revision = useSignalRevision(signals);
-  useInsertionEffect(fn, [revision, ...deps]);
+  useInsertionEffect(fn, [...revision, ...deps]);
 }
 
 /**
@@ -428,12 +326,11 @@ export function useSignalScope(
 
   useEffect(() => {
     const dispose = createSignalScope(callback);
-    let active = true;
     const stopOnce = () => {
-      if (!active) return;
-      active = false;
-      dispose();
-      if (activeScope.current === stopOnce) activeScope.current = undefined;
+      if (activeScope.current === stopOnce) {
+        activeScope.current = undefined;
+        dispose();
+      }
     };
 
     activeScope.current = stopOnce;

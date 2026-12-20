@@ -1,8 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import * as matchers from "@testing-library/jest-dom/matchers";
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, jest } from "bun:test";
-import { createElement, startTransition, StrictMode } from "react";
+import { Activity, createElement, startTransition, StrictMode, Suspense } from "react";
 import { renderToString } from "react-dom/server";
 
 import {
@@ -14,6 +14,8 @@ import {
   trigger,
   useComputed,
   useDeferredSignalValue,
+  useLocalSignal,
+  useSignalFromValue,
   useSetSignal,
   useSignal,
   useSignalEffect,
@@ -682,4 +684,92 @@ describe("Alien React Library", () => {
       expect(cleanupEffect).toHaveBeenCalledTimes(1);
     });
   });
+});
+
+describe("React and Alien Signals interop", () => {
+  it("keeps local signals stable, isolated and writable from either side", () => {
+    const mount = () => renderHook((initial: number) => {
+      const source = useLocalSignal(initial);
+      return { source, pair: useSignal(source) };
+    }, { initialProps: 1, wrapper: StrictMode });
+    const first = mount();
+    const second = mount();
+    const source = first.result.current.source;
+    first.rerender(10);
+    expect(first.result.current.source).toBe(source);
+    act(() => first.result.current.pair[1](n => n + 1));
+    expect(source()).toBe(2);
+    act(() => source(3));
+    expect(first.result.current.pair[0]).toBe(3);
+    expect(second.result.current.pair[0]).toBe(1);
+  });
+
+  it("never publishes React values from a suspended transition", () => {
+    const pending = new Promise<void>(() => {});
+    const { result, rerender } = renderHook((value: number) => {
+      const source = useSignalFromValue(value);
+      if (value === 2) throw pending;
+      return source;
+    }, {
+      initialProps: 1,
+      wrapper: ({ children }) => createElement(Suspense, { fallback: null }, children),
+    });
+    const source = result.current;
+    const values: number[] = [];
+    const stop = createEffect(() => { values.push(source()); });
+    act(() => startTransition(() => rerender(2)));
+    expect(values).toEqual([1]);
+    rerender(3);
+    expect(result.current).toBe(source);
+    expect(values).toEqual([1, 3]);
+    stop();
+  });
+
+  it("retains the selected reference when the comparator accepts a new object", () => {
+    const state = createSignal({ id: 1, name: "Ada" });
+    let renders = 0;
+    const { result } = renderHook(() => {
+      renders++;
+      return useSignalSelector(state, value => ({ id: value.id }), (a, b) => a.id === b.id);
+    });
+    const initial = result.current;
+    act(() => state({ id: 1, name: "Grace" }));
+    expect(result.current).toBe(initial);
+    expect(renders).toBe(1);
+    act(() => state({ id: 2, name: "Grace" }));
+    expect(result.current).toEqual({ id: 2 });
+  });
+
+  it("tracks inline lists and switches sources even at equal revision numbers", () => {
+    const a = createSignal(1);
+    const b = createSignal(2);
+    const seen: number[] = [];
+    const { rerender } = renderHook((signal: typeof a) => {
+      useSignalPassiveEffect([signal], () => { seen.push(signal()); });
+    }, { initialProps: a });
+    rerender(b);
+    act(() => a(10));
+    act(() => b(3));
+    rerender(b);
+    act(() => b(4));
+    expect(seen).toEqual([1, 2, 3, 4]);
+  });
+});
+
+it("disconnects hidden Activity effects and restores the latest signal snapshot", () => {
+  const count = createSignal(0);
+  const seen: number[] = [];
+  function Counter() {
+    useSignalEffect(() => { seen.push(count()); }, []);
+    return createElement("span", null, useSignalValue(count));
+  }
+  const tree = (mode: "visible" | "hidden") =>
+    createElement(Activity, { mode, children: createElement(Counter) });
+  const view = render(tree("visible"));
+  view.rerender(tree("hidden"));
+  act(() => count(1));
+  expect(seen).toEqual([0]);
+  view.rerender(tree("visible"));
+  expect(view.container.textContent).toBe("1");
+  expect(seen).toEqual([0, 1]);
 });
