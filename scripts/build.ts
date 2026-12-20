@@ -21,7 +21,7 @@ if (!bundle.success) {
 }
 
 const declarations = Bun.spawn(
-  [process.execPath, "x", "tsc", "--project", "tsconfig.build.json"],
+  [process.execPath, "x", "--bun", "tsc", "--project", "tsconfig.build.json"],
   {
     stdout: "inherit",
     stderr: "inherit",

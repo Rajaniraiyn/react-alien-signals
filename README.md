@@ -1,5 +1,9 @@
 # React Alien Signals
 
+[![CI](https://img.shields.io/github/actions/workflow/status/Rajaniraiyn/react-alien-signals/ci.yml?branch=main&label=CI)](https://github.com/Rajaniraiyn/react-alien-signals/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/react-alien-signals)](https://www.npmjs.com/package/react-alien-signals)
+[![License](https://img.shields.io/github/license/Rajaniraiyn/react-alien-signals)](https://github.com/Rajaniraiyn/react-alien-signals/blob/main/LICENSE)
+
 Read and update Alien Signals in React 18+ with shared subscriptions and SSR support.
 
 [API](https://react-alien-signals.rajaniraiyn.dev/) · [Guide](https://github.com/Rajaniraiyn/react-alien-signals/blob/main/GUIDE.md) · [npm](https://www.npmjs.com/package/react-alien-signals)
