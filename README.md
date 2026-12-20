@@ -31,9 +31,9 @@ Use `createSignal` for a shared source, `useSignalValue` for readers and `useSet
 ## Agent skill
 
 ```sh
-bunx skills add Rajaniraiyn/react-alien-signals --skill react-alien-signals
+bunx --bun skills add Rajaniraiyn/react-alien-signals --skill react-alien-signals
 ```
 
-Starting with 0.5.1, run `bunx skills sync` to discover the bundled skill from an installed dependency.
+Starting with 0.5.1, run `bunx --bun skills sync` to discover the bundled skill from an installed dependency.
 
 [Skill instructions](https://github.com/Rajaniraiyn/react-alien-signals/blob/main/skills/react-alien-signals/SKILL.md) · [Contributing](https://github.com/Rajaniraiyn/react-alien-signals/blob/main/CONTRIBUTING.md) · [MIT](https://github.com/Rajaniraiyn/react-alien-signals/blob/main/LICENSE)
