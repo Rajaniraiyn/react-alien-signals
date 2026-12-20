@@ -3,12 +3,12 @@ import { rm } from "node:fs/promises";
 await rm("dist", { recursive: true, force: true });
 
 const bundle = await Bun.build({
-  entrypoints: ["src/index.ts"],
+  entrypoints: ["src/index.ts", "src/core.ts"],
   outdir: "dist",
   target: "browser",
   format: "esm",
   packages: "external",
-  splitting: true,
+  splitting: false,
   minify: true,
   sourcemap: "linked",
 });
