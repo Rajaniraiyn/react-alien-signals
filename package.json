@@ -1,6 +1,6 @@
 {
   "name": "react-alien-signals",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Concurrency-safe React hooks for Alien Signals",
   "license": "MIT",
   "keywords": [
@@ -38,7 +38,8 @@
   },
   "files": [
     "dist",
-    "LICENSE"
+    "LICENSE",
+    "skills"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",

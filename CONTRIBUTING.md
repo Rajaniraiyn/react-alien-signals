@@ -1,42 +1,21 @@
 # Contributing
 
-Issues and pull requests are welcome. For bugs, include a minimal reproduction,
-the expected behavior, the actual behavior, and your React and runtime versions.
+Use the Bun version in `package.json`.
 
-## Local setup
-
-```bash
-git clone https://github.com/your-username/react-alien-signals.git
-cd react-alien-signals
-bun install
-```
-
-Use the Bun version declared in `package.json` so the lockfile and CI environment
-stay consistent.
-
-## Checks
-
-Run these before opening a pull request:
-
-```bash
+```sh
+bun install --frozen-lockfile
 bun run typecheck
 bun run compiler:check
 bun test
 bun run build
 ```
 
-For performance-related changes, also run:
+Run `bun run docs` for the API reference. For performance changes run
+`bun run benchmark` several times and include your environment and results.
 
-```bash
-bun run benchmark
-```
+Keep pull requests focused. Include a regression test for changed behavior.
+Update [the guide](GUIDE.md) and [agent skill](skills/react-alien-signals/SKILL.md)
+when usage changes.
 
-Benchmarks should validate their result as well as measure it. Compare several
-runs and avoid presenting a single local result as universal.
-
-## Pull requests
-
-- Keep changes focused and explain why they are needed.
-- Add tests for observable behavior changes and regressions.
-- Update public API documentation when signatures or semantics change.
-- Use clear commit subjects such as `feat:`, `fix:`, `perf:`, `test:`, or `docs:`.
+For a bug report, include a minimal reproduction, expected and actual behavior,
+React and Alien Signals versions, and the runtime.

@@ -48,4 +48,5 @@ jobs:
           cp scripts/compat.mjs "$fixture"
           cd "$fixture"
           npm install ./*.tgz react@${{ matrix.react }} react-dom@${{ matrix.react }} alien-signals@3.2.1 @happy-dom/global-registrator@17
+          test -s node_modules/react-alien-signals/skills/react-alien-signals/SKILL.md
           node compat.mjs

@@ -1,0 +1,4 @@
+interface:
+  display_name: "React Alien Signals"
+  short_description: "Connect Alien Signals to React components"
+  default_prompt: "Use $react-alien-signals to integrate an Alien signal into a React component and verify subscription cleanup."
